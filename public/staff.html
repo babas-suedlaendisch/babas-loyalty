@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BaBa's – Kasse</title>
+<title>BaBa's â€“ Kasse</title>
 <meta name="robots" content="noindex">
 <link rel="manifest" href="/staff.webmanifest">
 <meta name="theme-color" content="#c8101a">
@@ -17,7 +17,7 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="ribbon">BaBa's · Kasse</div>
+  <div class="ribbon">BaBa's Â· Kasse</div>
 
   <div id="login" class="card hide" style="margin-top:18px">
     <label for="pin">Team-Code</label>
@@ -31,10 +31,10 @@
     <div class="scan">
       <video id="video" playsinline muted class="hide"></video>
       <div class="row" style="margin-top:8px">
-        <button id="cam">📷 Kamera starten</button>
+        <button id="cam">ðŸ“· Kamera starten</button>
       </div>
     </div>
-    <label for="code">…oder Code eingeben</label>
+    <label for="code">â€¦oder Code eingeben</label>
     <div class="row"><input id="code" type="text" autocapitalize="off" autocomplete="off" placeholder="Karten-Code"><button id="find" style="flex:none">Suchen</button></div>
     <div class="err" id="err"></div>
 
@@ -52,7 +52,7 @@ const toast=t=>{const e=$('toast');e.textContent=t;e.classList.remove('hide');se
 const show=ok=>{$('login').classList.toggle('hide',ok);$('app').classList.toggle('hide',!ok)};
 let current=null,stream=null,scanning=false;
 
-fetch('/api/me').then(r=>r.json()).then(d=>show(!!d.role));
+fetch('/api/me').then(r=>r.json()).then(d=>show(d.role==='staff'));
 $('lgo').onclick=async()=>{try{await api('/api/login',{pin:$('pin').value,role:'staff'});$('pin').value='';show(true)}catch(e){$('lerr').textContent=e.message}};
 $('pin').addEventListener('keydown',e=>{if(e.key==='Enter')$('lgo').click()});
 $('logout').onclick=async e=>{e.preventDefault();await api('/api/logout',{});stopCam();show(false)};
@@ -63,13 +63,13 @@ function render(c){
   $('cust').innerHTML=`
     <div class="hello"><b>${esc(c.name)}</b><span class="count">${c.stamps} / ${c.goal}</span></div>
     <div class="bar"><i style="width:${c.stamps/c.goal*100}%"></i></div>
-    ${c.rewards.map(r=>`<div class="reward"><span>🎁 ${esc(r.label)}</span><button data-r="${r.id}">Einlösen</button></div>`).join('')}
+    ${c.rewards.map(r=>`<div class="reward"><span>ðŸŽ ${esc(r.label)}</span><button data-r="${r.id}">EinlÃ¶sen</button></div>`).join('')}
     <button class="full" id="stamp" style="margin-top:14px;font-size:18px;padding:16px">+ Stempel geben</button>`;
   $('stamp').onclick=async()=>{
-    try{const d=await api('/api/staff/stamp',{id:c.id});render(d.card);toast(d.earned.length?'✅ Stempel! 🎁 '+d.earned.join(', '):'✅ Stempel vergeben')}
-    catch(e){toast('⚠ '+e.message)}};
+    try{const d=await api('/api/staff/stamp',{id:c.id});render(d.card);toast(d.earned.length?'âœ… Stempel! ðŸŽ '+d.earned.join(', '):'âœ… Stempel vergeben')}
+    catch(e){toast('âš  '+e.message)}};
   $('cust').querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{
-    try{const d=await api('/api/staff/redeem',{rewardId:b.dataset.r});render(d.card);toast('✅ Gutschein eingelöst')}catch(e){toast('⚠ '+e.message)}});
+    try{const d=await api('/api/staff/redeem',{rewardId:b.dataset.r});render(d.card);toast('âœ… Gutschein eingelÃ¶st')}catch(e){toast('âš  '+e.message)}});
 }
 async function lookup(id){
   $('err').textContent='';
@@ -80,7 +80,7 @@ $('find').onclick=()=>$('code').value&&lookup($('code').value);
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')$('find').click()});
 
 // Kamera-Scan (BarcodeDetector; sonst Code manuell eingeben)
-function stopCam(){scanning=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('video').classList.add('hide');$('cam').textContent='📷 Kamera starten'}
+function stopCam(){scanning=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('video').classList.add('hide');$('cam').textContent='ðŸ“· Kamera starten'}
 $('cam').onclick=async()=>{
   if(stream)return stopCam();
   $('err').textContent='';
@@ -88,7 +88,7 @@ $('cam').onclick=async()=>{
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
     const v=$('video');v.srcObject=stream;v.classList.remove('hide');await v.play();
     $('cam').textContent='Kamera stoppen';
-    // Bevorzugt BarcodeDetector (Android/Mac); sonst jsQR (Windows-Chrome, ältere Browser)
+    // Bevorzugt BarcodeDetector (Android/Mac); sonst jsQR (Windows-Chrome, Ã¤ltere Browser)
     let det=null;
     try{if('BarcodeDetector' in window)det=new BarcodeDetector({formats:['qr_code']})}catch{}
     const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});

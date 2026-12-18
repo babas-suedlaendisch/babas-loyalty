@@ -1,4 +1,4 @@
-import path from 'node:path';
+﻿import path from 'node:path';
 import crypto from 'node:crypto';
 import express from 'express';
 import QRCode from 'qrcode';
@@ -16,7 +16,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// Karten auf Handys nach jeder Änderung aktualisieren.
+// Karten auf Handys nach jeder Ã„nderung aktualisieren.
 onCustomerChange((id) => { pushUpdate(id); updateObject(id); });
 
 // ---------- kleine Helfer ----------
@@ -34,7 +34,7 @@ const hits = new Map();
 const limit = (key, max, ms) => (req, res, next) => {
   const k = `${key}:${req.ip}`, now = Date.now();
   const arr = (hits.get(k) || []).filter((t) => now - t < ms);
-  if (arr.length >= max) return res.status(429).json({ error: 'Zu viele Versuche. Bitte später erneut.' });
+  if (arr.length >= max) return res.status(429).json({ error: 'Zu viele Versuche. Bitte spÃ¤ter erneut.' });
   arr.push(now); hits.set(k, arr); next();
 };
 
@@ -94,7 +94,7 @@ app.get('/wallet/google/:id', (req, res) => {
 app.post('/api/login', limit('login', 10, 600e3), (req, res) => {
   const { pin, role } = req.body || {};
   const want = role === 'admin' ? config.adminPin : config.staffPin;
-  // Groß-/Kleinschreibung egal (Handy-Tastaturen schreiben oft automatisch groß)
+  // GroÃŸ-/Kleinschreibung egal (Handy-Tastaturen schreiben oft automatisch groÃŸ)
   const ok = typeof pin === 'string' && pin.trim().length === want.length &&
     crypto.timingSafeEqual(Buffer.from(pin.trim().toLowerCase()), Buffer.from(want.toLowerCase()));
   if (!ok) return res.status(401).json({ error: 'Falsche PIN.' });
@@ -108,15 +108,15 @@ app.post('/api/logout', (req, res) => { res.set('Set-Cookie', 's=; Path=/; Max-A
 app.get('/api/me', (req, res) => res.json({ role: sessionRole(req) }));
 
 // ---------- Kasse (Team + Chef) ----------
-app.get('/api/staff/card/:id', need('staff', 'admin'), wrap((req, res) => {
+app.get('/api/staff/card/:id', need('staff'), wrap((req, res) => {
   const card = cardView(req.params.id);
   if (!card) return res.status(404).json({ error: 'Karte nicht gefunden.' });
   res.json(card);
 }));
-app.post('/api/staff/stamp', need('staff', 'admin'), wrap((req, res) => {
+app.post('/api/staff/stamp', need('staff'), wrap((req, res) => {
   res.json(addStamp(String(req.body?.id), { force: sessionRole(req) === 'admin' && !!req.body?.force }));
 }));
-app.post('/api/staff/redeem', need('staff', 'admin'), wrap((req, res) => {
+app.post('/api/staff/redeem', need('staff'), wrap((req, res) => {
   res.json({ card: redeemReward(req.body?.rewardId) });
 }));
 
@@ -159,9 +159,9 @@ app.get('/admin', page('admin.html'));
 app.use(express.static(path.join(ROOT, 'public'), { extensions: ['html'], maxAge: '1h' }));
 
 app.listen(config.port, () => {
-  console.log(`BaBa's Treuekarte läuft auf ${config.baseUrl}  (Port ${config.port})`);
+  console.log(`BaBa's Treuekarte lÃ¤uft auf ${config.baseUrl}  (Port ${config.port})`);
   console.log(`  Apple Wallet : ${appleEnabled ? 'aktiv' : 'nicht konfiguriert'}`);
   console.log(`  Google Wallet: ${googleEnabled ? 'aktiv' : 'nicht konfiguriert'}`);
-  if (config.secret === 'dev-secret-change-me') console.warn('  ⚠ SECRET in .env ändern!');
+  if (config.secret === 'dev-secret-change-me') console.warn('  âš  SECRET in .env Ã¤ndern!');
   ensureClass();
 });
