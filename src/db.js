@@ -53,7 +53,11 @@ if (!db.prepare('PRAGMA table_info(customers)').all().some((c) => c.name === 'pa
   db.exec('ALTER TABLE customers ADD COLUMN password_hash TEXT');
 }
 
-// Passwort-Reset per SMS-Code + eindeutige Handynummer
+if (!db.prepare('PRAGMA table_info(customers)').all().some((c) => c.name === 'email')) {
+  db.exec('ALTER TABLE customers ADD COLUMN email TEXT');
+}
+
+// Passwort-Reset per E-Mail-Code + eindeutige Handynummer
 db.exec(`
 CREATE TABLE IF NOT EXISTS reset_codes (
   customer_id TEXT PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,

@@ -19,6 +19,7 @@ const q = {
   openRewards: db.prepare('SELECT id, label, earned_at FROM rewards WHERE customer_id = ? AND redeemed_at IS NULL ORDER BY id'),
   insertCustomer: db.prepare(`INSERT INTO customers (id, name, phone, birthday, consent_at, created_at, updated_at)
                               VALUES (?, ?, ?, ?, ?, ?, ?)`),
+  setEmail: db.prepare('UPDATE customers SET email = ? WHERE id = ?'),
   setPassword: db.prepare('UPDATE customers SET password_hash = ? WHERE id = ?'),
   byPhone: db.prepare('SELECT * FROM customers WHERE phone = ?'),
   getReset: db.prepare('SELECT * FROM reset_codes WHERE customer_id = ?'),
@@ -57,12 +58,16 @@ export function normPhone(s) {
   return /^\+\d{8,15}$/.test(p) ? p : null;
 }
 
-export function createCustomer({ name, phone, birthday, password }) {
+const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 120;
+
+export function createCustomer({ name, phone, email, birthday, password }) {
   name = clean(name, 60);
   if (name.length < 2) throw new LoyaltyError('BAD_NAME', 'Bitte gib deinen Namen ein.');
   const ph = normPhone(phone);
   if (!ph) throw new LoyaltyError('BAD_PHONE', 'Bitte gib eine gültige Handynummer ein (z. B. 0151 1234567).');
   if (q.byPhone.get(ph)) throw new LoyaltyError('PHONE_TAKEN', 'Mit dieser Handynummer gibt es schon eine Karte. Bitte melde dich an oder nutze „Passwort vergessen?“.');
+  email = clean(email, 120).toLowerCase();
+  if (!validEmail(email)) throw new LoyaltyError('BAD_EMAIL', 'Bitte gib eine g\u00fcltige E-Mail-Adresse ein.');
   password = String(password ?? '');
   if (password.length < 4 || password.length > 100) throw new LoyaltyError('BAD_PASSWORD', 'Bitte wähle ein Passwort mit mindestens 4 Zeichen.');
   birthday = /^\d{4}-\d{2}-\d{2}$/.test(birthday || '') ? birthday : null;
@@ -70,19 +75,20 @@ export function createCustomer({ name, phone, birthday, password }) {
   const now = Date.now();
   q.insertCustomer.run(id, name, ph, birthday, now, now, now);
   q.setPassword.run(hashPw(password), id);
+  q.setEmail.run(email, id);
   q.insertEvent.run(id, 'join', now);
   return q.byId.get(id);
 }
 
-// Passwort vergessen: 6-stelliger Code (10 Min gültig, max. 5 Versuche).
+// Passwort vergessen: 6-stelliger Code per E-Mail (10 Min gültig, max. 5 Versuche).
 // Gibt {phone, code} zurück, oder null wenn es die Nummer nicht gibt.
 export function startReset(phone) {
   const ph = normPhone(phone);
   const c = ph && q.byPhone.get(ph);
-  if (!c) return null;
+  if (!c || !c.email) return null;
   const code = String(crypto.randomInt(100000, 1000000));
   q.putReset.run(c.id, hashPw(code), Date.now() + 10 * 60e3);
-  return { phone: ph, code };
+  return { phone: ph, email: c.email, code };
 }
 
 export function finishReset(phone, code, password) {

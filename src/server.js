@@ -1,10 +1,10 @@
-﻿import path from 'node:path';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import express from 'express';
 import QRCode from 'qrcode';
 import { config, ROOT, appleEnabled, googleEnabled } from './config.js';
 import { db } from './db.js';
-import { smsEnabled, sendSms } from './sms.js';
+import { mailEnabled, sendMail } from './mail.js';
 import { createCustomer, findByLogin, startReset, finishReset, cardView, addStamp, redeemReward, deleteCustomer, onCustomerChange, LoyaltyError } from './loyalty.js';
 import { buildPass, appleRouter, pushUpdate } from './apple.js';
 import { saveUrl, updateObject, ensureClass } from './google.js';
@@ -17,7 +17,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// Karten auf Handys nach jeder Ã„nderung aktualisieren.
+// Karten auf Handys nach jeder Änderung aktualisieren.
 onCustomerChange((id) => { pushUpdate(id); updateObject(id); });
 
 // ---------- kleine Helfer ----------
@@ -35,7 +35,7 @@ const hits = new Map();
 const limit = (key, max, ms) => (req, res, next) => {
   const k = `${key}:${req.ip}`, now = Date.now();
   const arr = (hits.get(k) || []).filter((t) => now - t < ms);
-  if (arr.length >= max) return res.status(429).json({ error: 'Zu viele Versuche. Bitte spÃ¤ter erneut.' });
+  if (arr.length >= max) return res.status(429).json({ error: 'Zu viele Versuche. Bitte später erneut.' });
   arr.push(now); hits.set(k, arr); next();
 };
 
@@ -57,17 +57,20 @@ app.post('/api/join', limit('join', 20, 3600e3), wrap((req, res) => {
   res.json({ id: c.id });
 }));
 
-// Passwort vergessen: Schritt 1 – Code per SMS senden (antwortet immer gleich, damit man Nummern nicht ausprobieren kann)
+// Passwort vergessen: Schritt 1 - Code per E-Mail senden (antwortet immer gleich, damit man Nummern nicht ausprobieren kann)
 app.post('/api/forgot', limit('forgot', 5, 3600e3), async (req, res) => {
-  if (!smsEnabled) return res.status(503).json({ error: 'Die SMS-Funktion ist noch nicht eingerichtet. Bitte sprich uns im Restaurant an.' });
+  if (!mailEnabled) return res.status(503).json({ error: 'Die E-Mail-Funktion ist noch nicht eingerichtet. Bitte sprich uns im Restaurant an.' });
   try {
     const r = startReset(req.body?.phone);
-    if (r) await sendSms(r.phone, `BaBa's: Dein Code lautet ${r.code}. Er ist 10 Minuten gültig.`);
+    if (r) {
+      await sendMail(r.email, `Dein BaBa's Code: ${r.code}`,
+        `Hallo,\n\ndein Code zum Zurücksetzen des Passworts lautet: ${r.code}\n\nEr ist 10 Minuten gültig. Wenn du ihn nicht angefordert hast, ignoriere diese E-Mail.\n\nBaBa's – Südländische Spezialitäten`);
+    }
     res.json({ ok: true });
-  } catch (e) { console.error('[forgot]', e.message); res.status(500).json({ error: 'SMS konnte nicht gesendet werden. Bitte versuche es später erneut.' }); }
+  } catch (e) { console.error('[forgot]', e.message); res.status(500).json({ error: 'E-Mail konnte nicht gesendet werden. Bitte versuche es sp\u00e4ter erneut.' }); }
 });
 
-// Schritt 2 – Code prüfen und neues Passwort setzen
+// Schritt 2 - Code pr\u00fcfen und neues Passwort setzen
 app.post('/api/reset', limit('reset', 15, 3600e3), wrap((req, res) => {
   const c = finishReset(req.body?.phone, req.body?.code, req.body?.password);
   res.json({ id: c.id });
@@ -111,7 +114,7 @@ app.get('/wallet/google/:id', (req, res) => {
 app.post('/api/login', limit('login', 10, 600e3), (req, res) => {
   const { pin, role } = req.body || {};
   const want = role === 'admin' ? config.adminPin : config.staffPin;
-  // GroÃŸ-/Kleinschreibung egal (Handy-Tastaturen schreiben oft automatisch groÃŸ)
+  // Groß-/Kleinschreibung egal (Handy-Tastaturen schreiben oft automatisch groß)
   const ok = typeof pin === 'string' && pin.trim().length === want.length &&
     crypto.timingSafeEqual(Buffer.from(pin.trim().toLowerCase()), Buffer.from(want.toLowerCase()));
   if (!ok) return res.status(401).json({ error: 'Falsche PIN.' });
@@ -176,9 +179,9 @@ app.get('/admin', page('admin.html'));
 app.use(express.static(path.join(ROOT, 'public'), { extensions: ['html'], maxAge: '1h' }));
 
 app.listen(config.port, () => {
-  console.log(`BaBa's Treuekarte lÃ¤uft auf ${config.baseUrl}  (Port ${config.port})`);
+  console.log(`BaBa's Treuekarte läuft auf ${config.baseUrl}  (Port ${config.port})`);
   console.log(`  Apple Wallet : ${appleEnabled ? 'aktiv' : 'nicht konfiguriert'}`);
   console.log(`  Google Wallet: ${googleEnabled ? 'aktiv' : 'nicht konfiguriert'}`);
-  if (config.secret === 'dev-secret-change-me') console.warn('  âš  SECRET in .env Ã¤ndern!');
+  if (config.secret === 'dev-secret-change-me') console.warn('  ⚠ SECRET in .env ändern!');
   ensureClass();
 });
