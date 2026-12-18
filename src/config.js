@@ -40,6 +40,8 @@ export const config = {
   google: {
     issuerId: env.GOOGLE_ISSUER_ID,
     serviceAccountFile: file(env.GOOGLE_SERVICE_ACCOUNT_FILE),
+    // Alternative zur Datei (z. B. auf Suga): ganzer JSON-Inhalt, roh oder base64-kodiert
+    serviceAccountJson: env.GOOGLE_SERVICE_ACCOUNT_JSON || null,
   },
 };
 
@@ -48,5 +50,6 @@ export const appleEnabled = !!(
   [config.apple.wwdr, config.apple.signerCert, config.apple.signerKey].every((f) => f && fs.existsSync(f))
 );
 export const googleEnabled = !!(
-  config.google.issuerId && config.google.serviceAccountFile && fs.existsSync(config.google.serviceAccountFile)
+  config.google.issuerId && (config.google.serviceAccountJson ||
+    (config.google.serviceAccountFile && fs.existsSync(config.google.serviceAccountFile)))
 );

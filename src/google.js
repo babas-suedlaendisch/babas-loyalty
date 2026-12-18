@@ -13,7 +13,9 @@ const objectId = (id) => `${g.issuerId}.${id.replace(/[^\w.-]/g, '_')}`;
 let sa, auth;
 function init() {
   if (!sa) {
-    sa = JSON.parse(fs.readFileSync(g.serviceAccountFile, 'utf8'));
+    let raw = g.serviceAccountJson ? g.serviceAccountJson.trim() : fs.readFileSync(g.serviceAccountFile, 'utf8');
+    if (!raw.startsWith('{')) raw = Buffer.from(raw, 'base64').toString('utf8');
+    sa = JSON.parse(raw);
     auth = new GoogleAuth({ credentials: sa, scopes: ['https://www.googleapis.com/auth/wallet_object.issuer'] });
   }
 }
