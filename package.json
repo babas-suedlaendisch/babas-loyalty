@@ -1,0 +1,21 @@
+{
+  "name": "babas-loyalty",
+  "version": "1.0.0",
+  "description": "Digitale Treuekarte für BaBa's mit Apple Wallet & Google Wallet",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "assets": "node scripts/make-assets.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "google-auth-library": "^9.15.0",
+    "jsqr": "^1.4.0",
+    "passkit-generator": "^3.3.0",
+    "qrcode": "^1.5.4"
+  }
+}

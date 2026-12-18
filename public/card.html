@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BaBa's – Meine Karte</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="ribbon">BaBa's<small>Südländische Spezialitäten</small></div>
+  <div class="card" style="margin-top:18px" id="card"><p class="muted">Lade …</p></div>
+  <div class="wallet" id="wallet"></div>
+  <h2>Belohnungen</h2>
+  <div class="panel">
+    <p>🥤 <b>5 Stempel</b> – Gratis Getränk oder Tee</p>
+    <p>🍽️ <b>10 Stempel</b> – Gratis Hauptgericht</p>
+    <p>🎂 <b>Geburtstag</b> – Geschenk in deiner Geburtstagswoche</p>
+  </div>
+  <footer><a href="/datenschutz.html">Datenschutz</a></footer>
+</div>
+<script>
+const id=location.pathname.split('/').pop();
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+try{localStorage.setItem('babas-card',id)}catch{}
+
+async function load(){
+  const r=await fetch('/api/card/'+encodeURIComponent(id));
+  if(!r.ok){$('card').innerHTML='<p><b>Karte nicht gefunden.</b></p><a class="btn full" href="/">Neue Karte erstellen</a>';try{localStorage.removeItem('babas-card')}catch{};return}
+  const c=await r.json();
+  const marks=new Set(c.rewardSteps.map(s=>s.at));
+  let slots='';
+  for(let i=1;i<=c.goal;i++){
+    const on=i<=c.stamps,gift=marks.has(i);
+    slots+=`<div class="slot${on?' on':''}${gift?' gift':''}">${on?'✓':(gift?(i===c.goal?'🍽️':'🥤'):i)}${gift?`<span class="tag">${i===c.goal?'Gratis':'Getränk'}</span>`:''}</div>`;
+  }
+  $('card').innerHTML=`
+    <div class="hello"><b>Hallo, ${esc(c.name)} 👋</b><span class="count">${c.stamps} / ${c.goal}</span></div>
+    <div class="grid">${slots}</div>
+    <div class="bar"><i style="width:${c.stamps/c.goal*100}%"></i></div>
+    <p class="muted" style="text-align:center">Noch ${c.goal-c.stamps} Stempel bis zum Gratis-Gericht.</p>
+    ${c.rewards.map(r=>`<div class="reward"><span>🎁 ${esc(r.label)}</span></div>`).join('')}
+    <img class="qr" src="/qr/${encodeURIComponent(c.id)}.svg" alt="QR-Code der Karte">
+    <p class="muted" style="text-align:center">Zeige diesen Code an der Kasse.</p>`;
+  const w=[];
+  if(c.wallet.apple)w.push(`<a href="/wallet/apple/${c.id}">  Zu Apple Wallet hinzufügen</a>`);
+  if(c.wallet.google)w.push(`<a href="/wallet/google/${c.id}">Zu Google Wallet hinzufügen</a>`);
+  $('wallet').innerHTML=w.join('');
+}
+load();
+// Stand aktualisieren, wenn man zur Seite zurückkehrt
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+setInterval(()=>{if(!document.hidden)load()},20000);
+</script>
+</body>
+</html>

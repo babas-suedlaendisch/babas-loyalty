@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BaBa's – Dashboard</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap wide">
+  <div class="ribbon">BaBa's · Dashboard</div>
+
+  <div id="login" class="card hide" style="margin:18px auto;max-width:360px">
+    <label for="pin">Chef-PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off">
+    <div class="err" id="lerr"></div>
+    <button class="full" id="lgo">Anmelden</button>
+  </div>
+
+  <div id="app" class="hide">
+    <h2>Übersicht</h2>
+    <div class="stats" id="stats"></div>
+
+    <h2>Kunden</h2>
+    <div class="row" style="margin-bottom:10px">
+      <input id="q" type="search" placeholder="Name oder Telefon suchen …">
+      <a class="btn ghost" href="/api/admin/export.csv" style="flex:none">⬇ CSV-Export</a>
+    </div>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Name</th><th>Telefon</th><th>Geburtstag</th><th>Stempel</th><th>Gesamt</th><th>Letzter Besuch</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <p class="muted">„Löschen" entfernt alle Daten eines Kunden endgültig (DSGVO-Auskunft/Löschung).</p>
+    <p style="text-align:center"><a href="#" id="logout" class="muted">Abmelden</a></p>
+  </div>
+</div>
+<div id="toast" class="toast hide"></div>
+<script>
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const call=async(u,m='GET',b)=>{const r=await fetch(u,{method:m,headers:b?{'Content-Type':'application/json'}:{},body:b?JSON.stringify(b):undefined});const d=await r.json().catch(()=>({}));if(r.status===401&&u!=='/api/login')show(false);if(!r.ok)throw new Error(d.error||'Fehler');return d};
+const show=ok=>{$('login').classList.toggle('hide',ok);$('app').classList.toggle('hide',!ok);if(ok)refresh()};
+const fmt=t=>t?new Date(t).toLocaleDateString('de-DE'):'–';
+
+fetch('/api/me').then(r=>r.json()).then(d=>show(d.role==='admin'));
+$('lgo').onclick=async()=>{try{await call('/api/login','POST',{pin:$('pin').value,role:'admin'});$('pin').value='';show(true)}catch(e){$('lerr').textContent=e.message}};
+$('pin').addEventListener('keydown',e=>{if(e.key==='Enter')$('lgo').click()});
+$('logout').onclick=async e=>{e.preventDefault();await call('/api/logout','POST',{});show(false)};
+
+async function refresh(){
+  const s=await call('/api/admin/stats');
+  const items=[['Kunden',s.customers],['Neu (7 Tage)',s.newWeek],['Stempel heute',s.stampsToday],['Stempel (7 Tage)',s.stampsWeek],
+    ['Wiederkehrer',s.returning],['Offene Gutscheine',s.openRewards],['Eingelöst (30 Tage)',s.redeemedMonth],['Seit 30 Tagen weg',s.inactive30],['Apple-Wallet-Karten',s.appleDevices]];
+  $('stats').innerHTML=items.map(([l,v])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+  list();
+}
+let t;$('q').addEventListener('input',()=>{clearTimeout(t);t=setTimeout(list,250)});
+async function list(){
+  const rows=await call('/api/admin/customers?q='+encodeURIComponent($('q').value));
+  $('rows').innerHTML=rows.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.phone)||'–'}</td><td>${esc(r.birthday)||'–'}</td><td>${r.stamps}</td><td>${r.total_stamps}</td><td>${fmt(r.last_stamp_at)}</td>
+    <td><button class="ghost" data-del="${esc(r.id)}">Löschen</button></td></tr>`).join('')||'<tr><td colspan="7">Keine Kunden.</td></tr>';
+  $('rows').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+    if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Wirklich?';setTimeout(()=>{b.dataset.armed='';b.textContent='Löschen'},3000);return}
+    await call('/api/admin/customer/'+encodeURIComponent(b.dataset.del),'DELETE');refresh()});
+}
+</script>
+</body>
+</html>

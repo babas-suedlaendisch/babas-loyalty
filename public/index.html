@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BaBa's – Treuekarte</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="ribbon">BaBa's<small>Südländische Spezialitäten</small></div>
+  <h1>Deine digitale Treuekarte</h1>
+  <p>Sammle bei jeder Bestellung einen Stempel – beim 10. Stempel isst du gratis. Ohne App, direkt in deinem Handy-Wallet.</p>
+
+  <form id="f" class="card" style="margin-top:16px" autocomplete="on">
+    <label for="name">Vorname *</label>
+    <input id="name" type="text" required minlength="2" maxlength="60" autocomplete="given-name">
+    <label for="phone">Handynummer (optional)</label>
+    <input id="phone" type="tel" maxlength="30" autocomplete="tel">
+    <label for="bday">Geburtstag (optional – für dein Geschenk 🎂)</label>
+    <input id="bday" type="date">
+    <label class="check"><input id="consent" type="checkbox" required>
+      <span>Ich bin einverstanden, dass BaBa's meine Angaben zur Verwaltung der Treuekarte speichert. Ich kann das jederzeit widerrufen und meine Daten löschen lassen. <a href="/datenschutz.html">Datenschutz</a></span></label>
+    <div class="err" id="err"></div>
+    <button class="full" id="go">Karte erstellen</button>
+  </form>
+  <footer>© BaBa's – Südländische Spezialitäten · <a href="/datenschutz.html">Datenschutz</a></footer>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+// Bereits Karte vorhanden? Direkt dorthin.
+try{const id=localStorage.getItem('babas-card');if(id)location.replace('/c/'+id)}catch{}
+$('f').addEventListener('submit',async e=>{
+  e.preventDefault();$('err').textContent='';$('go').disabled=true;
+  try{
+    const r=await fetch('/api/join',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:$('name').value,phone:$('phone').value,birthday:$('bday').value,consent:$('consent').checked})});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.error||'Fehler');
+    try{localStorage.setItem('babas-card',d.id)}catch{}
+    location.href='/c/'+d.id;
+  }catch(x){$('err').textContent=x.message;$('go').disabled=false}
+});
+</script>
+</body>
+</html>

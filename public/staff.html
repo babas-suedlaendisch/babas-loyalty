@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BaBa's – Kasse</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="ribbon">BaBa's · Kasse</div>
+
+  <div id="login" class="card hide" style="margin-top:18px">
+    <label for="pin">Team-Code</label>
+    <input id="pin" type="password" autocomplete="off" autocapitalize="off">
+    <div class="err" id="lerr"></div>
+    <button class="full" id="lgo">Anmelden</button>
+  </div>
+
+  <div id="app" class="hide">
+    <h2>Karte scannen</h2>
+    <div class="scan">
+      <video id="video" playsinline muted class="hide"></video>
+      <div class="row" style="margin-top:8px">
+        <button id="cam">📷 Kamera starten</button>
+      </div>
+    </div>
+    <label for="code">…oder Code eingeben</label>
+    <div class="row"><input id="code" type="text" autocapitalize="off" autocomplete="off" placeholder="Karten-Code"><button id="find" style="flex:none">Suchen</button></div>
+    <div class="err" id="err"></div>
+
+    <div id="cust" class="card hide" style="margin-top:16px"></div>
+    <p style="text-align:center"><a href="#" id="logout" class="muted">Abmelden</a></p>
+  </div>
+</div>
+<div id="toast" class="toast hide"></div>
+<script src="/jsqr.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const api=async(u,b)=>{const r=await fetch(u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});const d=await r.json().catch(()=>({}));if(r.status===401&&u!=='/api/login'){show(false)}if(!r.ok)throw Object.assign(new Error(d.error||'Fehler'),{data:d});return d};
+const toast=t=>{const e=$('toast');e.textContent=t;e.classList.remove('hide');setTimeout(()=>e.classList.add('hide'),3200)};
+const show=ok=>{$('login').classList.toggle('hide',ok);$('app').classList.toggle('hide',!ok)};
+let current=null,stream=null,scanning=false;
+
+fetch('/api/me').then(r=>r.json()).then(d=>show(!!d.role));
+$('lgo').onclick=async()=>{try{await api('/api/login',{pin:$('pin').value,role:'staff'});$('pin').value='';show(true)}catch(e){$('lerr').textContent=e.message}};
+$('pin').addEventListener('keydown',e=>{if(e.key==='Enter')$('lgo').click()});
+$('logout').onclick=async e=>{e.preventDefault();await api('/api/logout',{});stopCam();show(false)};
+
+function render(c){
+  current=c;
+  $('cust').classList.remove('hide');
+  $('cust').innerHTML=`
+    <div class="hello"><b>${esc(c.name)}</b><span class="count">${c.stamps} / ${c.goal}</span></div>
+    <div class="bar"><i style="width:${c.stamps/c.goal*100}%"></i></div>
+    ${c.rewards.map(r=>`<div class="reward"><span>🎁 ${esc(r.label)}</span><button data-r="${r.id}">Einlösen</button></div>`).join('')}
+    <button class="full" id="stamp" style="margin-top:14px;font-size:18px;padding:16px">+ Stempel geben</button>`;
+  $('stamp').onclick=async()=>{
+    try{const d=await api('/api/staff/stamp',{id:c.id});render(d.card);toast(d.earned.length?'✅ Stempel! 🎁 '+d.earned.join(', '):'✅ Stempel vergeben')}
+    catch(e){toast('⚠ '+e.message)}};
+  $('cust').querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{
+    try{const d=await api('/api/staff/redeem',{rewardId:b.dataset.r});render(d.card);toast('✅ Gutschein eingelöst')}catch(e){toast('⚠ '+e.message)}});
+}
+async function lookup(id){
+  $('err').textContent='';
+  try{render(await api('/api/staff/card/'+encodeURIComponent(id.trim())))}
+  catch(e){$('err').textContent=e.message;$('cust').classList.add('hide')}
+}
+$('find').onclick=()=>$('code').value&&lookup($('code').value);
+$('code').addEventListener('keydown',e=>{if(e.key==='Enter')$('find').click()});
+
+// Kamera-Scan (BarcodeDetector; sonst Code manuell eingeben)
+function stopCam(){scanning=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('video').classList.add('hide');$('cam').textContent='📷 Kamera starten'}
+$('cam').onclick=async()=>{
+  if(stream)return stopCam();
+  $('err').textContent='';
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    const v=$('video');v.srcObject=stream;v.classList.remove('hide');await v.play();
+    $('cam').textContent='Kamera stoppen';
+    // Bevorzugt BarcodeDetector (Android/Mac); sonst jsQR (Windows-Chrome, ältere Browser)
+    let det=null;
+    try{if('BarcodeDetector' in window)det=new BarcodeDetector({formats:['qr_code']})}catch{}
+    const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+    scanning=true;
+    const found=code=>{stopCam();navigator.vibrate?.(60);lookup(code)};
+    const tick=async()=>{
+      if(!scanning)return;
+      try{
+        if(det){const r=await det.detect(v);if(r[0])return found(r[0].rawValue)}
+        else if(v.videoWidth){
+          const w=Math.min(640,v.videoWidth),h=Math.round(w*v.videoHeight/v.videoWidth);
+          cv.width=w;cv.height=h;cx.drawImage(v,0,0,w,h);
+          const q=jsQR(cx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});
+          if(q&&q.data)return found(q.data);
+        }
+      }catch{}
+      setTimeout(tick,det?250:120)};
+    tick();
+  }catch(e){$('err').textContent=location.protocol==='https:'||location.hostname==='localhost'
+    ?'Kein Kamera-Zugriff. Bitte Kamera erlauben (Schloss-Symbol in der Adresszeile) oder Code eingeben.'
+    :'Kamera braucht HTTPS. Bitte die https-Adresse benutzen.'}
+};
+</script>
+</body>
+</html>
