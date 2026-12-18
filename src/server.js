@@ -13,7 +13,9 @@ import { saveUrl, updateObject, ensureClass } from './google.js';
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+// Suga: Besucher -> Edge -> Ingress -> App. Das Log zeigte 2 X-Forwarded-For-Einträge, also 2 vertrauenswürdige Hops,
+// sonst sähe die Begrenzung (Rate-Limit) nur die Edge-IP und alle Besucher teilten sich ein Kontingent.
+app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 2));
 // Sicherheits-Header (Seiten nutzen Inline-Skripte/Styles, daher 'unsafe-inline'; alles andere nur von der eigenen Domain)
 const CSP = [
   "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'",
