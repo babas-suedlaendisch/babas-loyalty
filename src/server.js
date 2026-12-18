@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import express from 'express';
@@ -12,9 +14,27 @@ import { saveUrl, updateObject, ensureClass } from './google.js';
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+// Sicherheits-Header (Seiten nutzen Inline-Skripte/Styles, daher 'unsafe-inline'; alles andere nur von der eigenen Domain)
+const CSP = [
+  "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:", "connect-src 'self'", "media-src 'self' blob:", "object-src 'none'",
+  "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+].join('; ');
 app.use((req, res, next) => {
-  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' });
+  res.set({
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
+    'Content-Security-Policy': CSP,
+    'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=()',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+  });
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+  if (req.path.startsWith('/api/') || req.path.startsWith('/c/')) res.set('Cache-Control', 'no-store');
   next();
+});
+
+// Gesundheitscheck für Suga/Monitoring (ohne Daten)
+app.get('/healthz', (req, res) => {
+  try { db.prepare('SELECT 1').get(); res.json({ ok: true }); } catch { res.status(503).json({ ok: false }); }
 });
 
 // Karten auf Handys nach jeder Änderung aktualisieren.
@@ -31,7 +51,21 @@ function sessionRole(req) {
 }
 const need = (...roles) => (req, res, next) => (roles.includes(sessionRole(req)) ? next() : res.status(401).json({ error: 'Bitte anmelden.' }));
 
+// Einmalige Diagnose: kommt hinter dem Proxy die echte Besucher-IP an? (nur Anzahl Hops, keine IPs im Log)
+let proxyLogged = false;
+app.use((req, res, next) => {
+  if (!proxyLogged && req.headers['x-forwarded-for']) {
+    proxyLogged = true;
+    console.log(`[proxy] X-Forwarded-For hat ${String(req.headers['x-forwarded-for']).split(',').length} Eintrag/Einträge, trust proxy = ${app.get('trust proxy')}`);
+  }
+  next();
+});
+
 const hits = new Map();
+setInterval(() => { // alte Einträge wegräumen (Speicher klein halten)
+  const now = Date.now();
+  for (const [k, arr] of hits) if (!arr.length || now - arr[arr.length - 1] > 3600e3) hits.delete(k);
+}, 600e3).unref();
 const limit = (key, max, ms) => (req, res, next) => {
   const k = `${key}:${req.ip}`, now = Date.now();
   const arr = (hits.get(k) || []).filter((t) => now - t < ms);
@@ -48,6 +82,7 @@ const wrap = (fn) => (req, res) => {
 
 // ---------- Apple Web-Service (JSON-Body nur dort) ----------
 app.use('/apple', appleRouter(express));
+app.use('/api', limit('api', 300, 60e3)); // Grundschutz gegen Dauerfeuer
 app.use(express.json({ limit: '10kb' }));
 
 // ---------- Kunden ----------
@@ -169,6 +204,14 @@ app.get('/api/admin/export.csv', need('admin'), (req, res) => {
     ...rows.map((r) => [r.name, r.phone, r.birthday, r.stamps, r.total_stamps, new Date(r.created_at).toISOString(), r.last_stamp_at ? new Date(r.last_stamp_at).toISOString() : ''].map(esc).join(','))].join('\n');
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="kunden.csv"' }).send('\ufeff' + csv);
 });
+// Komplette Datenbank-Sicherung zum Herunterladen (nur Chef)
+app.get('/api/admin/backup', need('admin'), (req, res) => {
+  const tmp = path.join(os.tmpdir(), `babas-backup-${Date.now()}.db`);
+  try {
+    db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    res.download(tmp, `babas-backup-${new Date().toISOString().slice(0, 10)}.db`, () => fs.rm(tmp, { force: true }, () => {}));
+  } catch (e) { console.error('[backup]', e.message); res.status(500).json({ error: 'Sicherung fehlgeschlagen.' }); }
+});
 app.delete('/api/admin/customer/:id', need('admin'), (req, res) => { deleteCustomer(req.params.id); res.json({ ok: true }); });
 
 // ---------- Seiten ----------
@@ -176,12 +219,47 @@ const page = (f) => (req, res) => res.sendFile(path.join(ROOT, 'public', f));
 app.get('/c/:id', page('card.html'));
 app.get('/staff', page('staff.html'));
 app.get('/admin', page('admin.html'));
-app.use(express.static(path.join(ROOT, 'public'), { extensions: ['html'], maxAge: '1h' }));
+app.use(express.static(path.join(ROOT, 'public'), {
+  extensions: ['html'],
+  setHeaders: (res, file) => res.set('Cache-Control', /\.(png|svg|ico)$/.test(file) ? 'public, max-age=86400' : 'no-cache'),
+}));
 
-app.listen(config.port, () => {
+// Fehler (z. B. kaputtes JSON) nie mit Details nach außen geben
+app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+  if (err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large') return res.status(400).json({ error: 'Ungültige Anfrage.' });
+  console.error('[error]', err?.message || err);
+  res.status(500).json({ error: 'Serverfehler' });
+});
+
+// Tägliche Sicherung auf dem Volume (7 Tage), damit ein Fehler/Irrtum nicht alles kostet
+const backupDir = path.join(path.dirname(config.dbPath), 'backups');
+function dailyBackup() {
+  try {
+    fs.mkdirSync(backupDir, { recursive: true });
+    const f = path.join(backupDir, `loyalty-${new Date().toISOString().slice(0, 10)}.db`);
+    if (!fs.existsSync(f)) db.exec(`VACUUM INTO '${f.replace(/'/g, "''")}'`);
+    for (const old of fs.readdirSync(backupDir).filter((n) => n.startsWith('loyalty-')).sort().slice(0, -7)) fs.rmSync(path.join(backupDir, old), { force: true });
+  } catch (e) { console.error('[backup]', e.message); }
+}
+dailyBackup();
+setInterval(dailyBackup, 6 * 3600e3).unref();
+
+const server = app.listen(config.port, () => {
   console.log(`BaBa's Treuekarte läuft auf ${config.baseUrl}  (Port ${config.port})`);
   console.log(`  Apple Wallet : ${appleEnabled ? 'aktiv' : 'nicht konfiguriert'}`);
   console.log(`  Google Wallet: ${googleEnabled ? 'aktiv' : 'nicht konfiguriert'}`);
-  if (config.secret === 'dev-secret-change-me') console.warn('  ⚠ SECRET in .env ändern!');
+  if (config.secret === 'dev-secret-change-me') console.warn('  ⚠ SECRET nicht gesetzt – bitte in den Variablen setzen!');
+  if (config.staffPin === '1234' || config.adminPin === '987654') console.warn('  ⚠ Standard-PIN aktiv – bitte STAFF_PIN/ADMIN_PIN setzen!');
+  if (config.staffPin.toLowerCase() === config.adminPin.toLowerCase()) console.warn('  ⚠ STAFF_PIN und ADMIN_PIN sind gleich!');
   ensureClass();
 });
+
+// Sauber beenden bei Neustart/Deploy (Suga sendet SIGTERM): laufende Anfragen fertig, DB schließen
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    console.log(`${sig}: fahre herunter …`);
+    server.close(() => { try { db.close(); } catch { /* ignore */ } process.exit(0); });
+    setTimeout(() => process.exit(0), 8000).unref();
+  });
+}
+process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e?.message || e));
