@@ -216,6 +216,12 @@ app.get('/api/admin/backup', need('admin'), (req, res) => {
 });
 app.delete('/api/admin/customer/:id', need('admin'), (req, res) => { deleteCustomer(req.params.id); res.json({ ok: true }); });
 
+// ---------- Suchmaschinen ----------
+app.get('/robots.txt', (req, res) => res.type('text/plain').send(
+  `User-agent: *\nAllow: /\nDisallow: /staff\nDisallow: /admin\nDisallow: /api/\nDisallow: /c/\nDisallow: /apple/\n\nSitemap: ${config.baseUrl}/sitemap.xml\n`));
+app.get('/sitemap.xml', (req, res) => res.type('application/xml').send(
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${config.baseUrl}/</loc><priority>1.0</priority></url>\n  <url><loc>${config.baseUrl}/datenschutz.html</loc><priority>0.3</priority></url>\n</urlset>\n`));
+
 // ---------- Seiten ----------
 const page = (f) => (req, res) => res.sendFile(path.join(ROOT, 'public', f));
 app.get('/c/:id', page('card.html'));
