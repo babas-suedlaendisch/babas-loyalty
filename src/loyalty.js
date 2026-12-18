@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { db, newId } from './db.js';
 import { config } from './config.js';
 
@@ -18,6 +19,8 @@ const q = {
   openRewards: db.prepare('SELECT id, label, earned_at FROM rewards WHERE customer_id = ? AND redeemed_at IS NULL ORDER BY id'),
   insertCustomer: db.prepare(`INSERT INTO customers (id, name, phone, birthday, consent_at, created_at, updated_at)
                               VALUES (?, ?, ?, ?, ?, ?, ?)`),
+  setPassword: db.prepare('UPDATE customers SET password_hash = ? WHERE id = ?'),
+  byName: db.prepare('SELECT * FROM customers WHERE lower(name) = ? AND password_hash IS NOT NULL'),
   insertReward: db.prepare('INSERT INTO rewards (customer_id, label, earned_at) VALUES (?, ?, ?)'),
   insertEvent: db.prepare('INSERT INTO events (customer_id, type, at) VALUES (?, ?, ?)'),
   updateStamps: db.prepare(`UPDATE customers SET stamps = ?, total_stamps = total_stamps + 1,
@@ -30,16 +33,37 @@ const q = {
 
 const clean = (s, max) => String(s ?? '').trim().slice(0, max);
 
-export function createCustomer({ name, phone, birthday }) {
+const hashPw = (pw) => {
+  const salt = crypto.randomBytes(16);
+  return `${salt.toString('hex')}:${crypto.scryptSync(pw, salt, 32).toString('hex')}`;
+};
+const checkPw = (pw, stored) => {
+  if (!stored) return false;
+  const [salt, hash] = stored.split(':');
+  const a = crypto.scryptSync(pw, Buffer.from(salt, 'hex'), 32), b = Buffer.from(hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+
+export function createCustomer({ name, birthday, password }) {
   name = clean(name, 60);
   if (name.length < 2) throw new LoyaltyError('BAD_NAME', 'Bitte gib deinen Namen ein.');
-  phone = clean(phone, 30) || null;
+  password = String(password ?? '');
+  if (password.length < 4 || password.length > 100) throw new LoyaltyError('BAD_PASSWORD', 'Bitte wähle ein Passwort mit mindestens 4 Zeichen.');
   birthday = /^\d{4}-\d{2}-\d{2}$/.test(birthday || '') ? birthday : null;
   const id = newId();
   const now = Date.now();
-  q.insertCustomer.run(id, name, phone, birthday, now, now, now);
+  q.insertCustomer.run(id, name, null, birthday, now, now, now);
+  q.setPassword.run(hashPw(password), id);
   q.insertEvent.run(id, 'join', now);
   return q.byId.get(id);
+}
+
+// Anmeldung mit Vorname + Passwort (Namen sind nicht eindeutig, das Passwort entscheidet).
+export function findByLogin(name, password) {
+  name = clean(name, 60).toLowerCase();
+  password = String(password ?? '');
+  if (!name || !password) return null;
+  return q.byName.all(name).find((c) => checkPw(password, c.password_hash)) || null;
 }
 
 export const getCustomer = (id) => q.byId.get(String(id)) || null;

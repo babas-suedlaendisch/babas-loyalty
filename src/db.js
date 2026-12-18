@@ -48,4 +48,9 @@ CREATE TABLE IF NOT EXISTS apple_devices (
 );
 `);
 
-export const newId = () => crypto.randomBytes(9).toString('base64url');
+// Migration: Passwort-Hash für die Kunden-Anmeldung (ältere Karten haben keins)
+if (!db.prepare('PRAGMA table_info(customers)').all().some((c) => c.name === 'password_hash')) {
+  db.exec('ALTER TABLE customers ADD COLUMN password_hash TEXT');
+}
+
+export const newId =() => crypto.randomBytes(9).toString('base64url');

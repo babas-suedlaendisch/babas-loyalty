@@ -19,14 +19,24 @@
   <form id="f" class="card" style="margin-top:16px" autocomplete="on">
     <label for="name">Vorname *</label>
     <input id="name" type="text" required minlength="2" maxlength="60" autocomplete="given-name">
-    <label for="phone">Handynummer (optional)</label>
-    <input id="phone" type="tel" maxlength="30" autocomplete="tel">
+    <label for="pw">Passwort * (mind. 4 Zeichen – damit kommst du später wieder an deine Karte)</label>
+    <input id="pw" type="password" required minlength="4" maxlength="100" autocomplete="new-password">
     <label for="bday">Geburtstag (optional – für dein Geschenk 🎂)</label>
     <input id="bday" type="date">
     <label class="check"><input id="consent" type="checkbox" required>
       <span>Ich bin einverstanden, dass BaBa's meine Angaben zur Verwaltung der Treuekarte speichert. Ich kann das jederzeit widerrufen und meine Daten löschen lassen. <a href="/datenschutz.html">Datenschutz</a></span></label>
     <div class="err" id="err"></div>
     <button class="full" id="go">Karte erstellen</button>
+  </form>
+
+  <form id="lf" class="card" style="margin-top:16px" autocomplete="on">
+    <h2 style="margin-top:0">Schon eine Karte?</h2>
+    <label for="lname">Vorname</label>
+    <input id="lname" type="text" required maxlength="60" autocomplete="username">
+    <label for="lpw">Passwort</label>
+    <input id="lpw" type="password" required maxlength="100" autocomplete="current-password">
+    <div class="err" id="lerr"></div>
+    <button class="full" id="lgo">Anmelden</button>
   </form>
   <footer>© BaBa's – Südländische Spezialitäten · <a href="/datenschutz.html">Datenschutz</a></footer>
 </div>
@@ -38,12 +48,23 @@ $('f').addEventListener('submit',async e=>{
   e.preventDefault();$('err').textContent='';$('go').disabled=true;
   try{
     const r=await fetch('/api/join',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({name:$('name').value,phone:$('phone').value,birthday:$('bday').value,consent:$('consent').checked})});
+      body:JSON.stringify({name:$('name').value,password:$('pw').value,birthday:$('bday').value,consent:$('consent').checked})});
     const d=await r.json();
     if(!r.ok)throw new Error(d.error||'Fehler');
     try{localStorage.setItem('babas-card',d.id)}catch{}
     location.href='/c/'+d.id;
   }catch(x){$('err').textContent=x.message;$('go').disabled=false}
+});
+$('lf').addEventListener('submit',async e=>{
+  e.preventDefault();$('lerr').textContent='';$('lgo').disabled=true;
+  try{
+    const r=await fetch('/api/customer-login',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:$('lname').value,password:$('lpw').value})});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.error||'Fehler');
+    try{localStorage.setItem('babas-card',d.id)}catch{}
+    location.href='/c/'+d.id;
+  }catch(x){$('lerr').textContent=x.message;$('lgo').disabled=false}
 });
 </script>
 </body>

@@ -4,7 +4,7 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { config, ROOT, appleEnabled, googleEnabled } from './config.js';
 import { db } from './db.js';
-import { createCustomer, cardView, addStamp, redeemReward, deleteCustomer, onCustomerChange, LoyaltyError } from './loyalty.js';
+import { createCustomer, findByLogin, cardView, addStamp, redeemReward, deleteCustomer, onCustomerChange, LoyaltyError } from './loyalty.js';
 import { buildPass, appleRouter, pushUpdate } from './apple.js';
 import { saveUrl, updateObject, ensureClass } from './google.js';
 
@@ -53,6 +53,12 @@ app.use(express.json({ limit: '10kb' }));
 app.post('/api/join', limit('join', 20, 3600e3), wrap((req, res) => {
   if (!req.body?.consent) return res.status(400).json({ error: 'Bitte stimme der Datenverarbeitung zu.' });
   const c = createCustomer(req.body);
+  res.json({ id: c.id });
+}));
+
+app.post('/api/customer-login', limit('clogin', 10, 600e3), wrap((req, res) => {
+  const c = findByLogin(req.body?.name, req.body?.password);
+  if (!c) return res.status(401).json({ error: 'Vorname oder Passwort falsch.' });
   res.json({ id: c.id });
 }));
 
