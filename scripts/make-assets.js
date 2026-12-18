@@ -51,3 +51,12 @@ out(path.join(m, 'icon@3x.png'), png(87, 87, badge));
 out(path.join(m, 'logo.png'), png(160, 50, wide));
 out(path.join(m, 'logo@2x.png'), png(320, 100, wide));
 out(path.join(root, 'public', 'logo.png'), png(660, 660, badge));
+// App-Icons (PWA): vollflächig rot, damit "maskable" funktioniert (Symbol bleibt in der sicheren Mitte)
+const full = (u, v, w, h) => {
+  const dx = (u - 0.5) * w, dy = (v - 0.5) * h, d = Math.hypot(dx, dy) / (Math.min(w, h) / 2);
+  if (d > 0.52 && d < 0.6) return WHITE;
+  if (d < 0.26) return WHITE;
+  return RED;
+};
+out(path.join(root, 'public', 'icon-192.png'), png(192, 192, full));
+out(path.join(root, 'public', 'icon-512.png'), png(512, 512, full));
