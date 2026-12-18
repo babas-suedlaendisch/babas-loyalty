@@ -63,7 +63,6 @@
         <button class="full" id="lgo">Anmelden</button>
       </form>
       <button class="forgot" id="forgot" type="button">Passwort vergessen?</button>
-      <div class="hint hide" id="forgotMsg">Sprich uns im Restaurant an – wir löschen deine alte Karte und du kannst dir mit einem neuen Passwort eine neue erstellen.</div>
       <hr class="or">
       <button class="btn-new" id="showNew" type="button">Neue Karte erstellen</button>
     </div>
@@ -80,6 +79,8 @@
     <form id="f" autocomplete="on">
       <label for="name">Vorname *</label>
       <input id="name" type="text" required minlength="2" maxlength="60" autocomplete="given-name">
+      <label for="phone">Handynummer * (für „Passwort vergessen?“ – eine Nummer = eine Karte)</label>
+      <input id="phone" type="tel" required maxlength="30" autocomplete="tel" placeholder="z. B. 0151 1234567">
       <label for="pw">Passwort * (mind. 4 Zeichen)</label>
       <input id="pw" type="password" required minlength="4" maxlength="100" autocomplete="new-password">
       <label for="bday">Geburtstag (optional – für dein Geschenk 🎂)</label>
@@ -88,6 +89,28 @@
         <span>Ich bin einverstanden, dass BaBa's meine Angaben zur Verwaltung der Treuekarte speichert. Ich kann das jederzeit widerrufen und meine Daten löschen lassen. <a href="/datenschutz.html">Datenschutz</a></span></label>
       <div class="err" id="err"></div>
       <button class="btn-new" id="go">Registrieren</button>
+    </form>
+  </div>
+</div>
+
+<!-- Passwort vergessen (Pop-up) -->
+<div class="overlay hide" id="forgotView">
+  <div class="modal" role="dialog" aria-labelledby="ft">
+    <button class="modal-x" id="closeForgot" type="button" aria-label="Schließen">×</button>
+    <div class="modal-h"><h2 id="ft">Passwort zurücksetzen</h2><p id="fsub">Wir schicken dir einen Code per SMS.</p></div>
+    <form id="ff1" autocomplete="on">
+      <label for="fphone">Handynummer</label>
+      <input id="fphone" type="tel" required maxlength="30" autocomplete="tel" placeholder="z. B. 0151 1234567">
+      <div class="err" id="ferr1"></div>
+      <button class="btn-new" id="fgo1">Code senden</button>
+    </form>
+    <form id="ff2" class="hide" autocomplete="off">
+      <label for="fcode">Code aus der SMS</label>
+      <input id="fcode" type="text" inputmode="numeric" required maxlength="6" autocomplete="one-time-code">
+      <label for="fpw">Neues Passwort (mind. 4 Zeichen)</label>
+      <input id="fpw" type="password" required minlength="4" maxlength="100" autocomplete="new-password">
+      <div class="err" id="ferr2"></div>
+      <button class="btn-new" id="fgo2">Passwort speichern</button>
     </form>
   </div>
 </div>
@@ -102,7 +125,31 @@ $('showNew').onclick=()=>open(true);
 $('closeNew').onclick=()=>open(false);
 $('newView').addEventListener('click',e=>{if(e.target===$('newView'))open(false)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')open(false)});
-$('forgot').onclick=()=>$('forgotMsg').classList.toggle('hide');
+const openForgot=v=>{$('forgotView').classList.toggle('hide',!v);if(v){$('ff1').classList.remove('hide');$('ff2').classList.add('hide');$('fsub').textContent='Wir schicken dir einen Code per SMS.';setTimeout(()=>$('fphone').focus(),50)}};
+$('forgot').onclick=()=>openForgot(true);
+$('closeForgot').onclick=()=>openForgot(false);
+$('forgotView').addEventListener('click',e=>{if(e.target===$('forgotView'))openForgot(false)});
+async function jpost(url,body){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'Fehler');
+  return d;
+}
+$('ff1').addEventListener('submit',async e=>{
+  e.preventDefault();$('ferr1').textContent='';$('fgo1').disabled=true;
+  try{await jpost('/api/forgot',{phone:$('fphone').value});
+    $('ff1').classList.add('hide');$('ff2').classList.remove('hide');
+    $('fsub').textContent='Falls es zu dieser Nummer eine Karte gibt, haben wir einen Code geschickt.';$('fcode').focus()}
+  catch(x){$('ferr1').textContent=x.message}
+  $('fgo1').disabled=false;
+});
+$('ff2').addEventListener('submit',async e=>{
+  e.preventDefault();$('ferr2').textContent='';$('fgo2').disabled=true;
+  try{const d=await jpost('/api/reset',{phone:$('fphone').value,code:$('fcode').value,password:$('fpw').value});
+    try{localStorage.setItem('babas-card',d.id)}catch{}
+    location.href='/c/'+d.id}
+  catch(x){$('ferr2').textContent=x.message;$('fgo2').disabled=false}
+});
 async function post(url,body){
   const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
@@ -112,7 +159,7 @@ async function post(url,body){
 }
 $('f').addEventListener('submit',async e=>{
   e.preventDefault();$('err').textContent='';$('go').disabled=true;
-  try{await post('/api/join',{name:$('name').value,password:$('pw').value,birthday:$('bday').value,consent:$('consent').checked})}
+  try{await post('/api/join',{name:$('name').value,phone:$('phone').value,password:$('pw').value,birthday:$('bday').value,consent:$('consent').checked})}
   catch(x){$('err').textContent=x.message;$('go').disabled=false}
 });
 $('lf').addEventListener('submit',async e=>{

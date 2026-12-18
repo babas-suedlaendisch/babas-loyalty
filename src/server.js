@@ -4,7 +4,8 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { config, ROOT, appleEnabled, googleEnabled } from './config.js';
 import { db } from './db.js';
-import { createCustomer, findByLogin, cardView, addStamp, redeemReward, deleteCustomer, onCustomerChange, LoyaltyError } from './loyalty.js';
+import { smsEnabled, sendSms } from './sms.js';
+import { createCustomer, findByLogin, startReset, finishReset, cardView, addStamp, redeemReward, deleteCustomer, onCustomerChange, LoyaltyError } from './loyalty.js';
 import { buildPass, appleRouter, pushUpdate } from './apple.js';
 import { saveUrl, updateObject, ensureClass } from './google.js';
 
@@ -53,6 +54,22 @@ app.use(express.json({ limit: '10kb' }));
 app.post('/api/join', limit('join', 20, 3600e3), wrap((req, res) => {
   if (!req.body?.consent) return res.status(400).json({ error: 'Bitte stimme der Datenverarbeitung zu.' });
   const c = createCustomer(req.body);
+  res.json({ id: c.id });
+}));
+
+// Passwort vergessen: Schritt 1 – Code per SMS senden (antwortet immer gleich, damit man Nummern nicht ausprobieren kann)
+app.post('/api/forgot', limit('forgot', 5, 3600e3), async (req, res) => {
+  if (!smsEnabled) return res.status(503).json({ error: 'Die SMS-Funktion ist noch nicht eingerichtet. Bitte sprich uns im Restaurant an.' });
+  try {
+    const r = startReset(req.body?.phone);
+    if (r) await sendSms(r.phone, `BaBa's: Dein Code lautet ${r.code}. Er ist 10 Minuten gültig.`);
+    res.json({ ok: true });
+  } catch (e) { console.error('[forgot]', e.message); res.status(500).json({ error: 'SMS konnte nicht gesendet werden. Bitte versuche es später erneut.' }); }
+});
+
+// Schritt 2 – Code prüfen und neues Passwort setzen
+app.post('/api/reset', limit('reset', 15, 3600e3), wrap((req, res) => {
+  const c = finishReset(req.body?.phone, req.body?.code, req.body?.password);
   res.json({ id: c.id });
 }));
 

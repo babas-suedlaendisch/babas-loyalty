@@ -21,6 +21,7 @@
     <p>🍽️ <b>10 Stempel</b> – Gratis Hauptgericht</p>
     <p>🎂 <b>Geburtstag</b> – Geschenk in deiner Geburtstagswoche</p>
   </div>
+  <p style="text-align:center;margin-top:22px"><button class="ghost" id="logout" type="button">Abmelden</button></p>
   <footer><a href="/datenschutz.html">Datenschutz</a></footer>
 </div>
 <script>
@@ -28,6 +29,7 @@ const id=location.pathname.split('/').pop();
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 try{localStorage.setItem('babas-card',id)}catch{}
+$('logout').onclick=()=>{try{localStorage.removeItem('babas-card')}catch{};location.href='/'};
 
 async function load(){
   const r=await fetch('/api/card/'+encodeURIComponent(id));

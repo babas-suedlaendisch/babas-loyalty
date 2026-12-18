@@ -53,4 +53,19 @@ if (!db.prepare('PRAGMA table_info(customers)').all().some((c) => c.name === 'pa
   db.exec('ALTER TABLE customers ADD COLUMN password_hash TEXT');
 }
 
-export const newId =() => crypto.randomBytes(9).toString('base64url');
+// Passwort-Reset per SMS-Code + eindeutige Handynummer
+db.exec(`
+CREATE TABLE IF NOT EXISTS reset_codes (
+  customer_id TEXT PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
+`);
+try {
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone) WHERE phone IS NOT NULL');
+} catch (e) {
+  console.warn('[db] Eindeutiger Telefon-Index nicht angelegt (doppelte Alt-Daten?):', e.message);
+}
+
+export const newId = () => crypto.randomBytes(9).toString('base64url');

@@ -20,6 +20,11 @@ const q = {
   insertCustomer: db.prepare(`INSERT INTO customers (id, name, phone, birthday, consent_at, created_at, updated_at)
                               VALUES (?, ?, ?, ?, ?, ?, ?)`),
   setPassword: db.prepare('UPDATE customers SET password_hash = ? WHERE id = ?'),
+  byPhone: db.prepare('SELECT * FROM customers WHERE phone = ?'),
+  getReset: db.prepare('SELECT * FROM reset_codes WHERE customer_id = ?'),
+  putReset: db.prepare('INSERT OR REPLACE INTO reset_codes (customer_id, code_hash, expires_at, attempts) VALUES (?, ?, ?, 0)'),
+  bumpReset: db.prepare('UPDATE reset_codes SET attempts = attempts + 1 WHERE customer_id = ?'),
+  delReset: db.prepare('DELETE FROM reset_codes WHERE customer_id = ?'),
   byName: db.prepare('SELECT * FROM customers WHERE lower(name) = ? AND password_hash IS NOT NULL'),
   insertReward: db.prepare('INSERT INTO rewards (customer_id, label, earned_at) VALUES (?, ?, ?)'),
   insertEvent: db.prepare('INSERT INTO events (customer_id, type, at) VALUES (?, ?, ?)'),
@@ -44,18 +49,55 @@ const checkPw = (pw, stored) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
-export function createCustomer({ name, birthday, password }) {
+// Handynummer -> +49…-Format (E.164); null wenn ungültig
+export function normPhone(s) {
+  let p = String(s ?? '').replace(/[\s\-/().]/g, '');
+  if (p.startsWith('00')) p = '+' + p.slice(2);
+  else if (p.startsWith('0')) p = '+49' + p.slice(1);
+  return /^\+\d{8,15}$/.test(p) ? p : null;
+}
+
+export function createCustomer({ name, phone, birthday, password }) {
   name = clean(name, 60);
   if (name.length < 2) throw new LoyaltyError('BAD_NAME', 'Bitte gib deinen Namen ein.');
+  const ph = normPhone(phone);
+  if (!ph) throw new LoyaltyError('BAD_PHONE', 'Bitte gib eine gültige Handynummer ein (z. B. 0151 1234567).');
+  if (q.byPhone.get(ph)) throw new LoyaltyError('PHONE_TAKEN', 'Mit dieser Handynummer gibt es schon eine Karte. Bitte melde dich an oder nutze „Passwort vergessen?“.');
   password = String(password ?? '');
   if (password.length < 4 || password.length > 100) throw new LoyaltyError('BAD_PASSWORD', 'Bitte wähle ein Passwort mit mindestens 4 Zeichen.');
   birthday = /^\d{4}-\d{2}-\d{2}$/.test(birthday || '') ? birthday : null;
   const id = newId();
   const now = Date.now();
-  q.insertCustomer.run(id, name, null, birthday, now, now, now);
+  q.insertCustomer.run(id, name, ph, birthday, now, now, now);
   q.setPassword.run(hashPw(password), id);
   q.insertEvent.run(id, 'join', now);
   return q.byId.get(id);
+}
+
+// Passwort vergessen: 6-stelliger Code (10 Min gültig, max. 5 Versuche).
+// Gibt {phone, code} zurück, oder null wenn es die Nummer nicht gibt.
+export function startReset(phone) {
+  const ph = normPhone(phone);
+  const c = ph && q.byPhone.get(ph);
+  if (!c) return null;
+  const code = String(crypto.randomInt(100000, 1000000));
+  q.putReset.run(c.id, hashPw(code), Date.now() + 10 * 60e3);
+  return { phone: ph, code };
+}
+
+export function finishReset(phone, code, password) {
+  const ph = normPhone(phone);
+  const c = ph && q.byPhone.get(ph);
+  const bad = () => new LoyaltyError('BAD_CODE', 'Code falsch oder abgelaufen. Bitte fordere einen neuen an.');
+  if (!c) throw bad();
+  const r = q.getReset.get(c.id);
+  if (!r || r.expires_at < Date.now() || r.attempts >= 5) throw bad();
+  password = String(password ?? '');
+  if (password.length < 4 || password.length > 100) throw new LoyaltyError('BAD_PASSWORD', 'Bitte wähle ein Passwort mit mindestens 4 Zeichen.');
+  if (!checkPw(String(code ?? '').trim(), r.code_hash)) { q.bumpReset.run(c.id); throw bad(); }
+  q.setPassword.run(hashPw(password), c.id);
+  q.delReset.run(c.id);
+  return c;
 }
 
 // Anmeldung mit Vorname + Passwort (Namen sind nicht eindeutig, das Passwort entscheidet).
