@@ -16,6 +16,15 @@
   <div class="ribbon">BaBa's<small>Südländische Spezialitäten</small></div>
   <div class="card" style="margin-top:18px" id="card"><p class="muted">Lade …</p></div>
   <div class="wallet" id="wallet"></div>
+  <div class="panel hide" id="pushbox" style="margin-top:14px">
+    <p style="margin:0 0 6px"><b>🔔 Angebote aufs Handy</b></p>
+    <p class="muted" id="pushtxt" style="margin:0 0 8px"></p>
+    <label id="pushconsent" style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:8px 0">
+      <input type="checkbox" id="pushok" style="margin-top:3px">
+      <span>Ja, ich möchte Benachrichtigungen von BaBa's erhalten (z. B. Tagesangebote). Ich kann das hier jederzeit widerrufen. <a href="/datenschutz.html">Datenschutz</a></span>
+    </label>
+    <button class="full" id="pushbtn" type="button">Benachrichtigungen aktivieren</button>
+  </div>
   <h2>Belohnungen</h2>
   <div class="panel">
     <p>🥤 <b>5 Stempel</b> – Gratis Getränk oder Tee</p>
@@ -56,6 +65,44 @@ async function load(){
   $('wallet').innerHTML=w.join('');
 }
 load();
+
+// ---- Benachrichtigungen (Web-Push, nur mit Einwilligung) ----
+const urlB64=s=>{const p='='.repeat((4-s.length%4)%4),b=(s+p).replace(/-/g,'+').replace(/_/g,'/'),r=atob(b);return Uint8Array.from(r,c=>c.charCodeAt(0))};
+async function pushInit(){
+  const box=$('pushbox'),txt=$('pushtxt'),btn=$('pushbtn'),cons=$('pushconsent');
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const ok='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+  if(ios&&!standalone){
+    box.classList.remove('hide');cons.classList.add('hide');btn.classList.add('hide');
+    txt.textContent='Auf dem iPhone: Tippe unten in Safari auf „Teilen“ (Quadrat mit Pfeil) → „Zum Home-Bildschirm“. Öffne BaBa\'s dann von dort (melde dich einmal mit Vorname und Passwort an) – dann kannst du Benachrichtigungen aktivieren.';
+    return;
+  }
+  if(!ok)return;
+  box.classList.remove('hide');
+  const reg=await navigator.serviceWorker.getRegistration('/');
+  const sub=reg?await reg.pushManager.getSubscription():null;
+  if(Notification.permission==='denied'&&!sub){cons.classList.add('hide');btn.classList.add('hide');txt.textContent='Benachrichtigungen sind in den Einstellungen deines Browsers blockiert. Erlaube sie dort, um Angebote zu erhalten.';return}
+  if(sub){cons.classList.add('hide');txt.textContent='✅ Benachrichtigungen sind aktiv.';btn.textContent='Benachrichtigungen ausschalten';btn.classList.add('ghost');btn.onclick=async()=>{
+    btn.disabled=true;try{await fetch('/api/push/unsubscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint})});await sub.unsubscribe()}catch{}
+    btn.disabled=false;btn.classList.remove('ghost');btn.textContent='Benachrichtigungen aktivieren';pushInit()};return}
+  cons.classList.remove('hide');btn.classList.remove('hide','ghost');btn.textContent='Benachrichtigungen aktivieren';
+  txt.textContent='Wir schicken dir gelegentlich eine Nachricht, z. B. ein Tagesangebot.';
+  btn.onclick=async()=>{
+    if(!$('pushok').checked){txt.textContent='Bitte setze zuerst den Haken bei „Ja, ich möchte …“.';return}
+    btn.disabled=true;
+    try{
+      const r=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
+      if(await Notification.requestPermission()!=='granted')throw new Error('denied');
+      const {key}=await (await fetch('/api/push/key')).json();
+      const s=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64(key)});
+      const res=await fetch('/api/push/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,subscription:s.toJSON()})});
+      if(!res.ok)throw new Error('server');
+      btn.disabled=false;pushInit();
+    }catch(e){btn.disabled=false;txt.textContent=e.message==='denied'?'Du hast Benachrichtigungen nicht erlaubt.':'Das hat leider nicht geklappt. Bitte versuche es später noch einmal.'}
+  };
+}
+pushInit().catch(()=>{});
 // Stand aktualisieren, wenn man zur Seite zurückkehrt
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 setInterval(()=>{if(!document.hidden)load()},20000);

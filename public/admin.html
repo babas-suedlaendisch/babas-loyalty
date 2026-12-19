@@ -22,6 +22,17 @@
     <h2>Übersicht</h2>
     <div class="stats" id="stats"></div>
 
+    <h2>📣 Nachricht an Kunden</h2>
+    <div class="panel">
+      <p class="muted" id="pushinfo" style="margin-top:0"></p>
+      <label for="ptitle">Titel</label>
+      <input id="ptitle" type="text" maxlength="60" value="BaBa's">
+      <label for="pbody">Text</label>
+      <input id="pbody" type="text" maxlength="200" placeholder="z. B. Heute frisch: Döner-Teller mit Getränk – komm vorbei! 🍽️">
+      <button class="full" id="psend" type="button" style="margin-top:12px">Jetzt senden</button>
+      <p class="muted" style="margin-bottom:0">Geht nur an Kunden, die Benachrichtigungen auf ihrer Karte erlaubt haben. Bitte nicht öfter als nötig senden.</p>
+    </div>
+
     <h2>Kunden</h2>
     <div class="row" style="margin-bottom:10px">
       <input id="q" type="search" placeholder="Name oder Telefon suchen …">
@@ -52,10 +63,21 @@ $('logout').onclick=async e=>{e.preventDefault();await call('/api/logout','POST'
 async function refresh(){
   const s=await call('/api/admin/stats');
   const items=[['Kunden',s.customers],['Neu (7 Tage)',s.newWeek],['Stempel heute',s.stampsToday],['Stempel (7 Tage)',s.stampsWeek],
-    ['Wiederkehrer',s.returning],['Offene Gutscheine',s.openRewards],['Eingelöst (30 Tage)',s.redeemedMonth],['Seit 30 Tagen weg',s.inactive30],['Apple-Wallet-Karten',s.appleDevices]];
+    ['Wiederkehrer',s.returning],['Offene Gutscheine',s.openRewards],['Eingelöst (30 Tage)',s.redeemedMonth],['Seit 30 Tagen weg',s.inactive30],['Apple-Wallet-Karten',s.appleDevices],['Mit Benachrichtigung',s.pushSubs]];
+  $('pushinfo').textContent=`${s.pushSubs} Kunde(n) erhalten Benachrichtigungen.`;
   $('stats').innerHTML=items.map(([l,v])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
   list();
 }
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.remove('hide');setTimeout(()=>t.classList.add('hide'),5000)};
+$('psend').onclick=async()=>{
+  const b=$('psend');
+  if(!$('pbody').value.trim()){toast('Bitte einen Text eingeben.');return}
+  if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Wirklich an alle senden?';setTimeout(()=>{b.dataset.armed='';b.textContent='Jetzt senden'},4000);return}
+  b.dataset.armed='';b.textContent='Sende …';b.disabled=true;
+  try{const r=await call('/api/admin/push','POST',{title:$('ptitle').value,body:$('pbody').value});toast(`Gesendet an ${r.sent} von ${r.total} Handys.`);$('pbody').value='';refresh()}
+  catch(e){toast(e.message)}
+  b.disabled=false;b.textContent='Jetzt senden';
+};
 let t;$('q').addEventListener('input',()=>{clearTimeout(t);t=setTimeout(list,250)});
 async function list(){
   const rows=await call('/api/admin/customers?q='+encodeURIComponent($('q').value));

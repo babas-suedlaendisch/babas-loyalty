@@ -74,4 +74,20 @@ try {
   console.warn('[db] Eindeutiger Telefon-Index nicht angelegt (doppelte Alt-Daten?):', e.message);
 }
 
-export const newId = () => crypto.randomBytes(9).toString('base64url');
+// Web-Push (Benachrichtigungen aufs Handy, nur mit Einwilligung) + einfache Einstellungen (z. B. VAPID-Schlüssel)
+db.exec(`
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_customer ON push_subs(customer_id);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`);
+
+export const newId =() => crypto.randomBytes(9).toString('base64url');

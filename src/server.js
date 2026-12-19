@@ -10,6 +10,7 @@ import { mailEnabled, sendMail } from './mail.js';
 import { createCustomer, findByLogin, startReset, finishReset, cardView, addStamp, redeemReward, deleteCustomer, onCustomerChange, LoyaltyError } from './loyalty.js';
 import { buildPass, appleRouter, pushUpdate } from './apple.js';
 import { saveUrl, updateObject, ensureClass } from './google.js';
+import { publicKey, subscribe, unsubscribe, sendToAll, subscriberCount } from './push.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -19,7 +20,7 @@ app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 2));
 // Sicherheits-Header (Seiten nutzen Inline-Skripte/Styles, daher 'unsafe-inline'; alles andere nur von der eigenen Domain)
 const CSP = [
   "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:", "connect-src 'self'", "media-src 'self' blob:", "object-src 'none'",
+  "img-src 'self' data:", "connect-src 'self'", "media-src 'self' blob:", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'",
   "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ');
 app.use((req, res, next) => {
@@ -125,6 +126,14 @@ app.get('/api/card/:id', wrap((req, res) => {
   res.json({ ...card, wallet: { apple: appleEnabled, google: googleEnabled } });
 }));
 
+// Benachrichtigungen (Web-Push): Kunde stimmt auf seiner Karte ausdrücklich zu und kann jederzeit abbestellen
+app.get('/api/push/key', (req, res) => res.json({ key: publicKey() }));
+app.post('/api/push/subscribe', limit('psub', 30, 3600e3), (req, res) => {
+  const ok = subscribe(String(req.body?.id || ''), req.body?.subscription);
+  res.status(ok ? 200 : 400).json(ok ? { ok: true } : { error: 'Anmeldung nicht möglich.' });
+});
+app.post('/api/push/unsubscribe', limit('punsub', 30, 3600e3), (req, res) => { unsubscribe(req.body?.endpoint); res.json({ ok: true }); });
+
 app.get('/qr/:id.svg', async (req, res) => {
   const svg = await QRCode.toString(req.params.id, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
   res.type('image/svg+xml').set('Cache-Control', 'public, max-age=86400').send(svg);
@@ -191,6 +200,7 @@ app.get('/api/admin/stats', need('admin'), (req, res) => {
     returning: one('SELECT COUNT(*) n FROM customers WHERE total_stamps >= 2'),
     inactive30: one('SELECT COUNT(*) n FROM customers WHERE total_stamps > 0 AND last_stamp_at < ?', month),
     appleDevices: one('SELECT COUNT(*) n FROM apple_devices'),
+    pushSubs: subscriberCount(),
     top: db.prepare('SELECT name, total_stamps FROM customers ORDER BY total_stamps DESC LIMIT 5').all(),
   });
 });
@@ -213,6 +223,13 @@ app.get('/api/admin/backup', need('admin'), (req, res) => {
     db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
     res.download(tmp, `babas-backup-${new Date().toISOString().slice(0, 10)}.db`, () => fs.rm(tmp, { force: true }, () => {}));
   } catch (e) { console.error('[backup]', e.message); res.status(500).json({ error: 'Sicherung fehlgeschlagen.' }); }
+});
+// Nachricht an alle Kunden, die Benachrichtigungen erlaubt haben (nur Chef)
+app.post('/api/admin/push', need('admin'), limit('apush', 10, 3600e3), async (req, res) => {
+  const title = String(req.body?.title || "BaBa's").trim().slice(0, 60);
+  const body = String(req.body?.body || '').trim().slice(0, 200);
+  if (!body) return res.status(400).json({ error: 'Bitte einen Text eingeben.' });
+  try { res.json(await sendToAll({ title, body })); } catch (e) { console.error('[push]', e.message); res.status(500).json({ error: 'Senden fehlgeschlagen.' }); }
 });
 app.delete('/api/admin/customer/:id', need('admin'), (req, res) => { deleteCustomer(req.params.id); res.json({ ok: true }); });
 
