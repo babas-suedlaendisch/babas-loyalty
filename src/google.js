@@ -45,6 +45,7 @@ function objectBody(card) {
     loyaltyPoints: { label: 'Stempel', balance: { string: `${card.stamps} / ${card.goal}` } },
     secondaryLoyaltyPoints: { label: 'Gutscheine', balance: { int: card.rewards.length } },
     barcode: { type: 'QR_CODE', value: card.id, alternateText: card.name },
+    ...(config.shops.length ? { locations: config.shops } : {}),
     textModulesData: [
       { id: 'how', header: "So funktioniert's", body: `Karte bei jeder Bestellung zeigen. Nach ${card.goal} Stempeln gratis essen.` },
       ...(card.rewards.length ? [{ id: 'open', header: 'Offene Gutscheine', body: card.rewards.map((r) => r.label).join(', ') }] : []),
@@ -97,6 +98,7 @@ export async function updateObject(customerId) {
       loyaltyPoints: body.loyaltyPoints,
       secondaryLoyaltyPoints: body.secondaryLoyaltyPoints,
       textModulesData: body.textModulesData,
+      ...(body.locations ? { locations: body.locations } : {}),
     });
     if (r.status === 200) {
       await api('POST', `/loyaltyObject/${body.id}/addMessage`, {

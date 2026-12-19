@@ -37,6 +37,10 @@ export const config = {
     signerKey: file(env.APPLE_SIGNER_KEY),
     passphrase: env.APPLE_SIGNER_KEY_PASSPHRASE || undefined,
   },
+  // Standorte für den Wallet-Hinweis "in der Nähe": SHOP_LOCATIONS="53.49,8.48;53.55,8.38" (lat,lng; mehrere mit ;)
+  shops: (env.SHOP_LOCATIONS || '').split(';').map((s) => s.split(',').map((n) => Number(n.trim())))
+    .filter((p) => p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180)
+    .slice(0, 10).map(([latitude, longitude]) => ({ latitude, longitude })),
   google: {
     issuerId: env.GOOGLE_ISSUER_ID,
     serviceAccountFile: file(env.GOOGLE_SERVICE_ACCOUNT_FILE),
